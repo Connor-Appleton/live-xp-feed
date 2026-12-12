@@ -1,53 +1,124 @@
 # Live XP Feed
 
-A RuneLite plugin that POSTs your skill XP to an HTTP endpoint you choose, a few
-seconds after each XP drop. Built to drive a Pixoo-64 desk display, but any
-receiver works.
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/connorappleton)
 
-## What it sends
+A RuneLite plugin that sends your skill XP to an HTTP endpoint you choose,
+within a few seconds of each XP drop.
 
-`POST <endpoint>` with `Content-Type: application/json`:
+The OSRS hiscores only update when you log out or hop worlds. Live XP Feed
+sends your XP straight from the client while you play, so anything you
+connect to it (a desk display, a stream overlay, a Discord bot, a home
+dashboard) stays current without logging out.
 
-```json
-{"rsn": "Zezima", "online": true, "world": 330,
- "skills": {"Attack": 1210421, "Defence": 737627, "...": 0, "Sailing": 101333}}
-```
+It was built to drive a Divoom Pixoo-64 desk display, but it works with any
+receiver that accepts a JSON POST.
 
-- Sent at most once per *Minimum interval* (default 2 s) while XP is changing,
-  plus a heartbeat every 60 s while logged in.
-- Every message is a full snapshot, so a dropped request costs nothing.
-- On logout: `{"online": false}`. World hops don't count as logouts.
-- If a *Token* is set: `Authorization: Bearer <token>`.
+## Setup
+
+1. In RuneLite, open the **Plugin Hub**, search for **Live XP Feed**, and
+   install it.
+2. Open the plugin's settings (Configuration, the wrench icon, then
+   **Live XP Feed**).
+3. Set **Endpoint URL** to your receiver's address, for example
+   `http://192.168.1.50:8080/xp`.
+4. Turn on **Send XP updates**. RuneLite shows a warning, because the plugin
+   sends data to a server that RuneLite doesn't control. Here that server is
+   whatever you put in **Endpoint URL**.
+
+Nothing is sent until steps 3 and 4 are done.
 
 ## Settings
 
-| Setting | Default | |
+| Setting | Default | Description |
 |---|---|---|
-| Send XP updates | off | Opt-in, as the Plugin Hub requires |
-| Endpoint URL | empty | e.g. `http://192.168.1.50:8080/xp` |
-| Token | empty | Optional shared secret |
-| Minimum interval | 2 s | 1-60 |
+| Send XP updates | Off | Turns sending on and off. |
+| Endpoint URL | (empty) | Where updates are sent (HTTP POST). |
+| Token | (empty) | Optional shared secret, sent as `Authorization: Bearer <token>`. |
+| Minimum interval | 2 seconds | The most often an update is sent (1–60 s). XP drops in between are combined into one update. |
 
-## Running it before it's on the Plugin Hub
+## What gets sent, and when
 
-1. Install a JDK 11+ (Windows: `winget install EclipseAdoptium.Temurin.21.JDK`;
-   macOS: `brew install --cask temurin@21`).
-2. In this folder run `.\gradlew.bat run` (Windows) or `./gradlew run`
-   (macOS/Linux). That builds the plugin and starts a developer RuneLite with
-   it loaded.
-3. Log in with the **Jagex account** panel in the sidebar: *Add Jagex Account*,
-   pick your character, then *Play Now* (only the first time needs the sign-in).
-4. Configuration (wrench icon), then **Live XP Feed**. Paste the endpoint URL and turn on
-   *Send XP updates*.
+Each update is a JSON `POST` to your endpoint:
+
+```json
+{
+  "rsn": "Zezima",
+  "online": true,
+  "world": 330,
+  "skills": {
+    "Attack": 1210421,
+    "Defence": 737627,
+    "...": 0,
+    "Sailing": 101333
+  }
+}
+```
+
+- `skills` always contains every skill, with total XP for each. Overall is not
+  included; add the skills up if you need it.
+- An update is sent after your XP changes, at most once per
+  **Minimum interval**.
+- While you're logged in, an update is also sent every 60 seconds even if your
+  XP hasn't changed, so the receiver can tell you're still online.
+- When you log out, the plugin sends `{"online": false}`. World hops don't
+  count as logging out.
+- Every update is a complete snapshot, so a missed request costs nothing: the
+  next one has everything.
+
+## Privacy
+
+The plugin sends only the fields shown above: your display name, world number
+and skill XP. They go only to the endpoint you configure, and nowhere else,
+including the plugin's author. As with any web request, the receiver can see
+your IP address.
 
 ## Writing a receiver
 
-Anything that accepts a JSON POST works. Tips:
+Any server that accepts a JSON POST works. A minimal Python receiver, using only
+the standard library, is in [`examples/receiver.py`](examples/receiver.py):
 
-- XP only goes up, so merge updates by taking the higher value per skill. That
-  makes dropped or out-of-order requests harmless, and lets you combine live
-  data with the official hiscores when the player is offline.
-- Treat the player as offline after `{"online": false}`, or if no update
-  arrives for a couple of minutes (the plugin sends a heartbeat every 60 s).
-- If your receiver is reachable beyond your own network, set a token and check
-  the `Authorization` header.
+```
+python receiver.py --port 8080
+```
+
+Then set **Endpoint URL** to `http://<that computer's IP>:8080/` and watch
+updates print as you play.
+
+Tips:
+
+- XP never goes down, so keep the highest value you've seen for each skill.
+  That makes missed or out-of-order requests harmless, and lets you combine
+  live data with the official hiscores while the player is offline.
+- Treat the player as offline after `{"online": false}`, or when no update
+  has arrived for a couple of minutes.
+- If your receiver can be reached from outside your home network, set a
+  **Token** and check the `Authorization` header.
+
+## Building from source
+
+Requires JDK 11 or newer.
+
+```
+./gradlew run        # macOS/Linux
+.\gradlew.bat run    # Windows
+```
+
+That starts RuneLite in developer mode with the plugin loaded. To log in with
+a Jagex account, use the **Jagex account** panel in the sidebar (see
+[Using Jagex Accounts](https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts)).
+
+## Support
+
+Live XP Feed is free and open source. If it made your setup better, you can
+[buy me a coffee](https://buymeacoffee.com/connorappleton). It helps keep the
+plugin up to date with game updates.
+
+Bug reports and feature requests are welcome in
+[Issues](https://github.com/Connor-Appleton/live-xp-feed/issues).
+
+## License
+
+BSD 2-Clause. See [LICENSE](LICENSE).
+
+Live XP Feed is a community plugin. It is not affiliated with or endorsed by
+RuneLite or Jagex.
