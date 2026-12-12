@@ -58,13 +58,24 @@ public interface LiveXpFeedConfig extends Config
 		return false;
 	}
 
+	@ConfigItem(
+		keyName = "sendTimePlayed",
+		name = "Include time played",
+		description = "Also send your account's total time played (the same figure as the Character Summary tab), in minutes",
+		position = 4
+	)
+	default boolean sendTimePlayed()
+	{
+		return false;
+	}
+
 	@Range(min = 1, max = 60)
 	@Units(Units.SECONDS)
 	@ConfigItem(
 		keyName = "minInterval",
 		name = "Minimum interval",
 		description = "At most one update per this many seconds; XP drops in between are batched",
-		position = 4
+		position = 5
 	)
 	default int minInterval()
 	{

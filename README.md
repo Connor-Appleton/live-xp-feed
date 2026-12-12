@@ -35,6 +35,7 @@ Nothing is sent until steps 3 and 4 are done.
 | Endpoint URL | (empty) | Where updates are sent (HTTP POST). |
 | Token | (empty) | Optional shared secret, sent as `Authorization: Bearer <token>`. |
 | Include net worth | Off | Also send the Grand Exchange value of your bank, inventory and equipment (see below). |
+| Include time played | Off | Also send your account's total time played, in minutes (see below). |
 | Minimum interval | 2 seconds | The most often an update is sent (1–60 s). XP drops in between are combined into one update. |
 
 ## What gets sent, and when
@@ -92,10 +93,26 @@ values in coins:
 - `total` is bank + inventory + equipment. It doesn't include GE offers,
   the seed vault, looting bag, rune pouch contents or your POH.
 
+### Time played
+
+With **Include time played** on, each update also has:
+
+```json
+"timePlayedMinutes": 245310
+```
+
+- It's the same total as "Time played" in the in-game Character Summary tab,
+  in minutes.
+- The game sends this value when you log in or hop worlds. Between those, the
+  plugin counts it up from game ticks, so it rises by 1 every minute you're
+  logged in.
+- It's `null` if the game hasn't sent it yet, for example on the first update
+  right after logging in.
+
 ## Privacy
 
 The plugin sends only the fields shown above: your display name, world number
-and skill XP, plus the net worth values if you turn that on. They go only to
+and skill XP, plus net worth and time played if you turn those on. They go only to
 the endpoint you configure, and nowhere else, including the plugin's author.
 As with any web request, the receiver can see your IP address.
 

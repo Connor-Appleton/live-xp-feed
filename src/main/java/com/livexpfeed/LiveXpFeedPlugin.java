@@ -17,7 +17,9 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.StatChanged;
+import net.runelite.api.events.VarClientIntChanged;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.VarClientID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
@@ -76,6 +78,10 @@ public class LiveXpFeedPlugin extends Plugin
 	private boolean online;
 	private long lastSentMs;
 	private HttpUrl endpoint;
+	/** Time played in minutes as last sent by the game (login/hop), and game ticks counted since. */
+	private int playtimeBaseMinutes;
+	private int ticksSincePlaytime;
+	private static final int TICKS_PER_MINUTE = 100;
 
 	@Override
 	protected void startUp()
@@ -132,6 +138,16 @@ public class LiveXpFeedPlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onVarClientIntChanged(VarClientIntChanged e)
+	{
+		if (e.getIndex() == VarClientID.ACCOUNT_SUMMARY_PLAYTIME)
+		{
+			playtimeBaseMinutes = client.getVarcIntValue(VarClientID.ACCOUNT_SUMMARY_PLAYTIME);
+			ticksSincePlaytime = 0;
+		}
+	}
+
+	@Subscribe
 	public void onGameStateChanged(GameStateChanged e)
 	{
 		GameState state = e.getGameState();
@@ -144,6 +160,7 @@ public class LiveXpFeedPlugin extends Plugin
 		{
 			// HOPPING and LOADING are transient; only a real logout counts
 			online = false;
+			playtimeBaseMinutes = 0; // the next login may be a different account
 			sendOffline();
 		}
 	}
@@ -151,6 +168,7 @@ public class LiveXpFeedPlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick tick)
 	{
+		ticksSincePlaytime++;
 		if (!online || endpoint == null || !config.enabled())
 		{
 			return;
@@ -202,6 +220,17 @@ public class LiveXpFeedPlugin extends Plugin
 		if (config.sendWealth())
 		{
 			body.add("wealth", wealth());
+		}
+		if (config.sendTimePlayed())
+		{
+			if (playtimeBaseMinutes <= 0)
+			{
+				// plugin started mid-session: pick up the value the game already sent
+				playtimeBaseMinutes = client.getVarcIntValue(VarClientID.ACCOUNT_SUMMARY_PLAYTIME);
+				ticksSincePlaytime = 0;
+			}
+			body.addProperty("timePlayedMinutes",
+				playtimeBaseMinutes > 0 ? playtimeBaseMinutes + ticksSincePlaytime / TICKS_PER_MINUTE : null);
 		}
 		return body;
 	}
