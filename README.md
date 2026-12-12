@@ -9,8 +9,8 @@ receiver works.
 `POST <endpoint>` with `Content-Type: application/json`:
 
 ```json
-{"rsn": "57Milll", "online": true, "world": 330,
- "skills": {"Attack": 5349314, "Defence": 2971991, "...": 0, "Sailing": 1482991}}
+{"rsn": "Zezima", "online": true, "world": 330,
+ "skills": {"Attack": 1210421, "Defence": 737627, "...": 0, "Sailing": 101333}}
 ```
 
 - Sent at most once per *Minimum interval* (default 2 s) while XP is changing,
@@ -24,7 +24,7 @@ receiver works.
 | Setting | Default | |
 |---|---|---|
 | Send XP updates | off | Opt-in, as the Plugin Hub requires |
-| Endpoint URL | empty | e.g. `http://192.168.69.20:8080/api/osrs/live` |
+| Endpoint URL | empty | e.g. `http://192.168.1.50:8080/xp` |
 | Token | empty | Optional shared secret |
 | Minimum interval | 2 s | 1-60 |
 
@@ -35,14 +35,19 @@ receiver works.
 2. In this folder run `.\gradlew.bat run` (Windows) or `./gradlew run`
    (macOS/Linux). That builds the plugin and starts a developer RuneLite with
    it loaded.
-3. Jagex account: follow
-   <https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts> once so the
-   dev client can log in.
-4. In RuneLite: Configuration, then **Live XP Feed**. Paste the endpoint URL and turn on
+3. Log in with the **Jagex account** panel in the sidebar: *Add Jagex Account*,
+   pick your character, then *Play Now* (only the first time needs the sign-in).
+4. Configuration (wrench icon), then **Live XP Feed**. Paste the endpoint URL and turn on
    *Send XP updates*.
 
-## Receiver contract (pixoo-dash)
+## Writing a receiver
 
-`/api/osrs/live` on pixoo-dash accepts pushes from LAN addresses (or anyone
-with `osrs.live_token` set in its config), ignores names other than `osrs.rsn`,
-and merges live XP with the hiscores by taking the higher value per skill.
+Anything that accepts a JSON POST works. Tips:
+
+- XP only goes up, so merge updates by taking the higher value per skill. That
+  makes dropped or out-of-order requests harmless, and lets you combine live
+  data with the official hiscores when the player is offline.
+- Treat the player as offline after `{"online": false}`, or if no update
+  arrives for a couple of minutes (the plugin sends a heartbeat every 60 s).
+- If your receiver is reachable beyond your own network, set a token and check
+  the `Authorization` header.
