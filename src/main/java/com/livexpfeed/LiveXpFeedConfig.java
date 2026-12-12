@@ -46,13 +46,25 @@ public interface LiveXpFeedConfig extends Config
 		return "";
 	}
 
+	@ConfigItem(
+		keyName = "sendWealth",
+		name = "Include net worth",
+		description = "Also send the GE value of your bank, inventory and equipment."
+			+ " Bank value updates when you open your bank and is remembered between sessions.",
+		position = 3
+	)
+	default boolean sendWealth()
+	{
+		return false;
+	}
+
 	@Range(min = 1, max = 60)
 	@Units(Units.SECONDS)
 	@ConfigItem(
 		keyName = "minInterval",
 		name = "Minimum interval",
 		description = "At most one update per this many seconds; XP drops in between are batched",
-		position = 3
+		position = 4
 	)
 	default int minInterval()
 	{

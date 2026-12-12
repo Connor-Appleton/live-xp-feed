@@ -9,14 +9,19 @@ import javax.inject.Inject;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.StatChanged;
+import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import okhttp3.Call;
@@ -55,6 +60,16 @@ public class LiveXpFeedPlugin extends Plugin
 
 	@Inject
 	private Gson gson;
+
+	@Inject
+	private ItemManager itemManager;
+
+	@Inject
+	private ConfigManager configManager;
+
+	/** Per-account (RS profile) keys holding the last bank value seen, since the bank is only sent when opened. */
+	private static final String BANK_VALUE_KEY = "bankValue";
+	private static final String BANK_CHECKED_KEY = "bankCheckedAt";
 
 	private final AtomicBoolean inFlight = new AtomicBoolean();
 	private boolean dirty;
@@ -95,6 +110,25 @@ public class LiveXpFeedPlugin extends Plugin
 	public void onStatChanged(StatChanged e)
 	{
 		dirty = true;
+	}
+
+	@Subscribe
+	public void onItemContainerChanged(ItemContainerChanged e)
+	{
+		if (!config.sendWealth())
+		{
+			return;
+		}
+		int id = e.getContainerId();
+		if (id == InventoryID.BANK)
+		{
+			saveBankValue(valueOf(e.getItemContainer()));
+			dirty = true;
+		}
+		else if (id == InventoryID.INV || id == InventoryID.WORN)
+		{
+			dirty = true;
+		}
 	}
 
 	@Subscribe
@@ -165,7 +199,67 @@ public class LiveXpFeedPlugin extends Plugin
 		body.addProperty("online", true);
 		body.addProperty("world", client.getWorld());
 		body.add("skills", skills);
+		if (config.sendWealth())
+		{
+			body.add("wealth", wealth());
+		}
 		return body;
+	}
+
+	/** GE value of bank (as of the last bank visit), inventory and equipment. Client thread only. */
+	private JsonObject wealth()
+	{
+		long inventory = valueOf(client.getItemContainer(InventoryID.INV));
+		long equipment = valueOf(client.getItemContainer(InventoryID.WORN));
+		Long bank = parseLong(configManager.getRSProfileConfiguration(LiveXpFeedConfig.GROUP, BANK_VALUE_KEY));
+		Long checkedAt = parseLong(configManager.getRSProfileConfiguration(LiveXpFeedConfig.GROUP, BANK_CHECKED_KEY));
+
+		JsonObject w = new JsonObject();
+		w.addProperty("bank", bank);
+		w.addProperty("inventory", inventory);
+		w.addProperty("equipment", equipment);
+		w.addProperty("total", inventory + equipment + (bank == null ? 0 : bank));
+		w.addProperty("bankCheckedAt", checkedAt);
+		return w;
+	}
+
+	private long valueOf(ItemContainer container)
+	{
+		if (container == null)
+		{
+			return 0;
+		}
+		long total = 0;
+		for (Item item : container.getItems())
+		{
+			if (item.getId() > 0 && item.getQuantity() > 0)
+			{
+				total += itemManager.getItemPrice(item.getId()) * (long) item.getQuantity();
+			}
+		}
+		return total;
+	}
+
+	private void saveBankValue(long value)
+	{
+		configManager.setRSProfileConfiguration(LiveXpFeedConfig.GROUP, BANK_VALUE_KEY, value);
+		configManager.setRSProfileConfiguration(LiveXpFeedConfig.GROUP, BANK_CHECKED_KEY, System.currentTimeMillis());
+	}
+
+	private static Long parseLong(String s)
+	{
+		if (s == null)
+		{
+			return null;
+		}
+		try
+		{
+			return Long.parseLong(s);
+		}
+		catch (NumberFormatException ex)
+		{
+			return null;
+		}
 	}
 
 	private void sendOffline()

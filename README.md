@@ -34,6 +34,7 @@ Nothing is sent until steps 3 and 4 are done.
 | Send XP updates | Off | Turns sending on and off. |
 | Endpoint URL | (empty) | Where updates are sent (HTTP POST). |
 | Token | (empty) | Optional shared secret, sent as `Authorization: Bearer <token>`. |
+| Include net worth | Off | Also send the Grand Exchange value of your bank, inventory and equipment (see below). |
 | Minimum interval | 2 seconds | The most often an update is sent (1–60 s). XP drops in between are combined into one update. |
 
 ## What gets sent, and when
@@ -65,12 +66,38 @@ Each update is a JSON `POST` to your endpoint:
 - Every update is a complete snapshot, so a missed request costs nothing: the
   next one has everything.
 
+### Net worth
+
+With **Include net worth** on, each update also has a `wealth` object, with
+values in coins:
+
+```json
+"wealth": {
+  "bank": 412000000,
+  "inventory": 3100000,
+  "equipment": 88000000,
+  "total": 503100000,
+  "bankCheckedAt": 1765500000000
+}
+```
+
+- Values use RuneLite's Grand Exchange prices, the same ones the Bank plugin
+  shows. Coins and platinum tokens count at face value. Items that can't be
+  traded count as 0.
+- `inventory` and `equipment` are live. Changes to them trigger an update.
+- The game only sends your bank's contents while it's open, so `bank` is the
+  value from your last bank visit, remembered between sessions for each
+  account. `bankCheckedAt` is when that was, in milliseconds since the Unix
+  epoch. Both are `null` until you open your bank once with the setting on.
+- `total` is bank + inventory + equipment. It doesn't include GE offers,
+  the seed vault, looting bag, rune pouch contents or your POH.
+
 ## Privacy
 
 The plugin sends only the fields shown above: your display name, world number
-and skill XP. They go only to the endpoint you configure, and nowhere else,
-including the plugin's author. As with any web request, the receiver can see
-your IP address.
+and skill XP, plus the net worth values if you turn that on. They go only to
+the endpoint you configure, and nowhere else, including the plugin's author.
+As with any web request, the receiver can see your IP address.
 
 ## Writing a receiver
 
