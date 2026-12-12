@@ -1,0 +1,61 @@
+package com.livexpfeed;
+
+import net.runelite.client.config.Config;
+import net.runelite.client.config.ConfigGroup;
+import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.Range;
+import net.runelite.client.config.Units;
+
+@ConfigGroup(LiveXpFeedConfig.GROUP)
+public interface LiveXpFeedConfig extends Config
+{
+	String GROUP = "live-xp-feed";
+
+	@ConfigItem(
+		keyName = "enabled",
+		name = "Send XP updates",
+		description = "Send your skill XP to the address below while you play",
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
+		position = 0
+	)
+	default boolean enabled()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "endpointUrl",
+		name = "Endpoint URL",
+		description = "Where to POST updates, e.g. http://192.168.1.20:8080/api/osrs/live",
+		position = 1
+	)
+	default String endpointUrl()
+	{
+		return "";
+	}
+
+	@ConfigItem(
+		keyName = "token",
+		name = "Token",
+		description = "Optional shared secret, sent as 'Authorization: Bearer <token>'",
+		secret = true,
+		position = 2
+	)
+	default String token()
+	{
+		return "";
+	}
+
+	@Range(min = 1, max = 60)
+	@Units(Units.SECONDS)
+	@ConfigItem(
+		keyName = "minInterval",
+		name = "Minimum interval",
+		description = "At most one update per this many seconds; XP drops in between are batched",
+		position = 3
+	)
+	default int minInterval()
+	{
+		return 2;
+	}
+}
