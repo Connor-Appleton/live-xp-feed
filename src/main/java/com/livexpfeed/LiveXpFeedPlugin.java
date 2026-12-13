@@ -23,6 +23,7 @@ import net.runelite.api.gameval.VarClientID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -49,7 +50,7 @@ public class LiveXpFeedPlugin extends Plugin
 {
 	private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
 	/** Re-send an unchanged snapshot this often so the receiver knows we're still online. */
-	private static final long HEARTBEAT_MS = 60_000;
+	private static final long HEARTBEAT_MS = 30_000;
 
 	@Inject
 	private Client client;
@@ -72,16 +73,21 @@ public class LiveXpFeedPlugin extends Plugin
 	/** Per-account (RS profile) keys holding the last bank value seen, since the bank is only sent when opened. */
 	private static final String BANK_VALUE_KEY = "bankValue";
 	private static final String BANK_CHECKED_KEY = "bankCheckedAt";
+	/** Per-account keys for time played, so it survives logouts and restarts. */
+	private static final String PLAYTIME_MINUTES_KEY = "playtimeMinutes";
+	private static final String PLAYTIME_TICKS_KEY = "playtimeTicks";
 
 	private final AtomicBoolean inFlight = new AtomicBoolean();
 	private boolean dirty;
 	private boolean online;
 	private long lastSentMs;
 	private HttpUrl endpoint;
-	/** Time played in minutes as last sent by the game (login/hop), and game ticks counted since. */
-	private int playtimeBaseMinutes;
-	private int ticksSincePlaytime;
-	private static final int TICKS_PER_MINUTE = 100;
+
+	private final PlaytimeCounter playtime = new PlaytimeCounter();
+	/** RS profile the counter was loaded from; we only save while it's still the current one. */
+	private String playtimeProfile;
+	/** Latest value the game gave this login (0 = none yet); kept so a later profile load can apply it. */
+	private int gamePlaytimeMinutes;
 
 	@Override
 	protected void startUp()
@@ -89,11 +95,21 @@ public class LiveXpFeedPlugin extends Plugin
 		endpoint = parseEndpoint();
 		dirty = true;
 		online = client.getGameState() == GameState.LOGGED_IN;
+		if (online && config.sendTimePlayed())
+		{
+			loadPlaytime();
+			if (!playtime.isKnown())
+			{
+				// started mid-session with nothing saved: use what the game already sent, if anything
+				applyGamePlaytime(client.getVarcIntValue(VarClientID.ACCOUNT_SUMMARY_PLAYTIME));
+			}
+		}
 	}
 
 	@Override
 	protected void shutDown()
 	{
+		savePlaytime();
 		if (online)
 		{
 			sendOffline();
@@ -109,6 +125,21 @@ public class LiveXpFeedPlugin extends Plugin
 		{
 			endpoint = parseEndpoint();
 			dirty = true;
+			if ("sendTimePlayed".equals(e.getKey()) && config.sendTimePlayed() && online)
+			{
+				loadPlaytime();
+				applyGamePlaytime(gamePlaytimeMinutes);
+			}
+		}
+	}
+
+	@Subscribe
+	public void onRuneScapeProfileChanged(RuneScapeProfileChanged e)
+	{
+		if (config.sendTimePlayed())
+		{
+			loadPlaytime();
+			applyGamePlaytime(gamePlaytimeMinutes);
 		}
 	}
 
@@ -142,8 +173,15 @@ public class LiveXpFeedPlugin extends Plugin
 	{
 		if (e.getIndex() == VarClientID.ACCOUNT_SUMMARY_PLAYTIME)
 		{
-			playtimeBaseMinutes = client.getVarcIntValue(VarClientID.ACCOUNT_SUMMARY_PLAYTIME);
-			ticksSincePlaytime = 0;
+			int value = client.getVarcIntValue(VarClientID.ACCOUNT_SUMMARY_PLAYTIME);
+			if (value > 0)
+			{
+				gamePlaytimeMinutes = value;
+				if (config.sendTimePlayed())
+				{
+					applyGamePlaytime(value);
+				}
+			}
 		}
 	}
 
@@ -160,7 +198,11 @@ public class LiveXpFeedPlugin extends Plugin
 		{
 			// HOPPING and LOADING are transient; only a real logout counts
 			online = false;
-			playtimeBaseMinutes = 0; // the next login may be a different account
+			savePlaytime();
+			// the next login may be a different account
+			playtime.reset();
+			playtimeProfile = null;
+			gamePlaytimeMinutes = 0;
 			sendOffline();
 		}
 	}
@@ -168,7 +210,11 @@ public class LiveXpFeedPlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick tick)
 	{
-		ticksSincePlaytime++;
+		// game ticks only fire while logged in, so logged-out time is never counted
+		if (config.sendTimePlayed() && playtimeProfile != null && playtime.tick())
+		{
+			savePlaytime(); // once a minute, so a crash loses at most a minute
+		}
 		if (!online || endpoint == null || !config.enabled())
 		{
 			return;
@@ -221,18 +267,51 @@ public class LiveXpFeedPlugin extends Plugin
 		{
 			body.add("wealth", wealth());
 		}
-		if (config.sendTimePlayed())
+		// left out entirely until the game has given a value for this account at least once
+		if (config.sendTimePlayed() && playtime.isKnown())
 		{
-			if (playtimeBaseMinutes <= 0)
-			{
-				// plugin started mid-session: pick up the value the game already sent
-				playtimeBaseMinutes = client.getVarcIntValue(VarClientID.ACCOUNT_SUMMARY_PLAYTIME);
-				ticksSincePlaytime = 0;
-			}
-			body.addProperty("timePlayedMinutes",
-				playtimeBaseMinutes > 0 ? playtimeBaseMinutes + ticksSincePlaytime / TICKS_PER_MINUTE : null);
+			body.addProperty("timePlayedMinutes", playtime.getMinutes());
+			body.addProperty("timePlayedSeconds", playtime.getSeconds());
+			savePlaytime(); // keeps the saved partial minute fresh in case logout switches profile first
 		}
 		return body;
+	}
+
+	/** Loads the saved time played for the current RS profile (or clears it if there's none). */
+	private void loadPlaytime()
+	{
+		playtime.reset();
+		playtimeProfile = configManager.getRSProfileKey();
+		if (playtimeProfile == null)
+		{
+			return;
+		}
+		Long minutes = parseLong(configManager.getRSProfileConfiguration(LiveXpFeedConfig.GROUP, PLAYTIME_MINUTES_KEY));
+		Long ticks = parseLong(configManager.getRSProfileConfiguration(LiveXpFeedConfig.GROUP, PLAYTIME_TICKS_KEY));
+		if (minutes != null)
+		{
+			playtime.restore(minutes.intValue(), ticks == null ? 0 : ticks.intValue());
+		}
+	}
+
+	private void applyGamePlaytime(int gameMinutes)
+	{
+		if (playtimeProfile != null && playtime.sync(gameMinutes))
+		{
+			savePlaytime();
+		}
+	}
+
+	private void savePlaytime()
+	{
+		// never write one account's time into another account's profile
+		if (!playtime.isKnown() || playtimeProfile == null
+			|| !playtimeProfile.equals(configManager.getRSProfileKey()))
+		{
+			return;
+		}
+		configManager.setRSProfileConfiguration(LiveXpFeedConfig.GROUP, PLAYTIME_MINUTES_KEY, playtime.getMinutes());
+		configManager.setRSProfileConfiguration(LiveXpFeedConfig.GROUP, PLAYTIME_TICKS_KEY, playtime.getTicks());
 	}
 
 	/** GE value of bank (as of the last bank visit), inventory and equipment. Client thread only. */

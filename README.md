@@ -60,7 +60,7 @@ Each update is a JSON `POST` to your endpoint:
   included; add the skills up if you need it.
 - An update is sent after your XP changes, at most once per
   **Minimum interval**.
-- While you're logged in, an update is also sent every 60 seconds even if your
+- While you're logged in, an update is also sent every 30 seconds even if your
   XP hasn't changed, so the receiver can tell you're still online.
 - When you log out, the plugin sends `{"online": false}`. World hops don't
   count as logging out.
@@ -89,7 +89,8 @@ values in coins:
 - The game only sends your bank's contents while it's open, so `bank` is the
   value from your last bank visit, remembered between sessions for each
   account. `bankCheckedAt` is when that was, in milliseconds since the Unix
-  epoch. Both are `null` until you open your bank once with the setting on.
+  epoch. Both are left out of the update until you've opened your bank once
+  with the setting on.
 - `total` is bank + inventory + equipment. It doesn't include GE offers,
   the seed vault, looting bag, rune pouch contents or your POH.
 
@@ -98,16 +99,24 @@ values in coins:
 With **Include time played** on, each update also has:
 
 ```json
-"timePlayedMinutes": 245310
+"timePlayedMinutes": 245310,
+"timePlayedSeconds": 14718630
 ```
 
-- It's the same total as "Time played" in the in-game Character Summary tab,
-  in minutes.
-- The game sends this value when you log in or hop worlds. Between those, the
-  plugin counts it up from game ticks, so it rises by 1 every minute you're
-  logged in.
-- It's `null` if the game hasn't sent it yet, for example on the first update
-  right after logging in.
+- It's the same total as "Time played" in the in-game Character Summary tab.
+  `timePlayedMinutes` is whole minutes. `timePlayedSeconds` includes the
+  current partial minute, which is better for a running timer.
+- **To start, open the Character Summary tab once on each account.** The game
+  only provides the value when that tab loads. After that, the plugin keeps
+  counting on its own, across logouts, client restarts and reboots, for each
+  account separately.
+- The plugin counts game ticks while you're logged in (100 ticks = 1 minute),
+  so time spent logged out is never counted.
+- Whenever the game provides its value again, the plugin re-syncs, but never
+  moves the total backwards over the rounding to whole minutes: the timer only
+  goes forward.
+- Both fields are left out of the update until the plugin has a value for
+  that account.
 
 ## Privacy
 

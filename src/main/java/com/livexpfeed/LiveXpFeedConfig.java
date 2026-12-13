@@ -61,7 +61,8 @@ public interface LiveXpFeedConfig extends Config
 	@ConfigItem(
 		keyName = "sendTimePlayed",
 		name = "Include time played",
-		description = "Also send your account's total time played (the same figure as the Character Summary tab), in minutes",
+		description = "Also send your account's total time played (the same figure as the Character Summary tab)."
+			+ " Open the Character Summary once per account to start; after that it's tracked across logouts and restarts.",
 		position = 4
 	)
 	default boolean sendTimePlayed()
